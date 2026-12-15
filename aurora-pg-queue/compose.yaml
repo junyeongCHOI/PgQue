@@ -1,0 +1,33 @@
+name: aq-postgres-local
+services:
+  db:
+    image: pgque-postgres-cron:17
+    build:
+      context: .
+      dockerfile: docker/cron.Dockerfile
+    pull_policy: never
+    command: ["postgres", "-c", "shared_preload_libraries=pg_cron",
+              "-c", "cron.database_name=postgres", "-c", "cron.use_background_workers=on",
+              "-c", "cron.max_running_jobs=4", "-c", "cron.log_statement=off"]
+    environment:
+      POSTGRES_DB: aq_test
+      POSTGRES_USER: aq_dev
+      POSTGRES_PASSWORD: ${AQ_LOCAL_PASSWORD:?Set AQ_LOCAL_PASSWORD for the local database}
+      AQ_KEEP_HOURS: ${AQ_KEEP_HOURS:-1}
+      AQ_AHEAD_HOURS: ${AQ_AHEAD_HOURS:-6}
+      AQ_HISTORY_HOURS: ${AQ_HISTORY_HOURS:-24}
+      AQ_HISTORY_BATCHES: ${AQ_HISTORY_BATCHES:-0}
+    ports:
+      - "127.0.0.1:${AQ_LOCAL_PORT:-55439}:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./docker/init-queue.sql:/docker-entrypoint-initdb.d/10-aq.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U aq_dev -d aq_test && psql -XAt -U aq_dev -d postgres -c \"SELECT count(*) FROM cron.job WHERE active AND jobname IN (SELECT 'aq_'||oid||'_'||s FROM pg_database CROSS JOIN unnest(ARRAY['groups','maintenance','logs']) s WHERE datname='aq_test') AND username=current_user\" | grep -qx 3"]
+      interval: 15s
+      start_period: 20s
+      start_interval: 2s
+      timeout: 4s
+      retries: 10
+volumes:
+  dbdata:
